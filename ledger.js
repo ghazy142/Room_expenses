@@ -19,3 +19,16 @@ export function balance(entries, me, them) {
 
 export const newestFirst = list => [...list].sort((a, b) => b.time.localeCompare(a.time));
 export const money = n => Math.abs(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
+
+// سجل من الموقع القديم (payer: me = غازي، friend = مازن) للشكل الجديد. null لو بياناته ناقصة.
+export function fromOld(d) {
+  if (!(Number.isFinite(d.amount) && d.amount > 0) || typeof d.time !== 'string') return null;
+  return {
+    pair: pairOf('ghazy', 'mazen'),
+    payer: d.payer === 'me' ? 'ghazy' : 'mazen',
+    amount: d.amount,
+    desc: String(d.desc || '').trim().slice(0, 500) || 'من غير وصف',
+    type: d.type === 'split' ? 'split' : 'full',
+    time: d.time,
+  };
+}

@@ -1,0 +1,58 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // حط الإيميلات الأربعة هنا، في صفحة Firebase بس. ماترفعهاش على GitHub.
+    // لازم تكون بحروف صغيرة، وزي ما هي مكتوبة في حساب Google.
+    function people() {
+      return {
+        'GHAZY_EMAIL':  'ghazy',
+        'MAZEN_EMAIL':  'mazen',
+        'AHMED_EMAIL':  'ahmed',
+        'HOSSAM_EMAIL': 'hossam'
+      };
+    }
+
+    function member() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in people();
+    }
+    function me() { return people()[request.auth.token.email]; }
+
+    function valid(e) {
+      return e.keys().hasOnly(['pair', 'payer', 'amount', 'desc', 'type', 'time'])
+        && e.keys().hasAll(['pair', 'payer', 'amount', 'desc', 'type', 'time'])
+        && e.pair is list && e.pair.size() == 2 && e.pair[0] < e.pair[1]
+        && e.pair.hasOnly(['ghazy', 'mazen', 'ahmed', 'hossam'])
+        && e.payer in e.pair
+        && e.amount is number && e.amount > 0 && e.amount < 100000000
+        && e.desc is string && e.desc.size() > 0 && e.desc.size() <= 500
+        && e.type in ['split', 'full', 'settle']
+        && e.time is string && e.time.size() <= 40;
+    }
+
+    // كل واحد يفتح اسمه هو بس، والموقع بيعرف منها مين اللي داخل
+    match /people/{id} {
+      allow get: if member() && me() == id;
+    }
+
+    // الحساب بين اتنين مايشوفوش ولا يغير فيه غيرهم
+    match /ledger/{id} {
+      allow read: if member() && me() in resource.data.pair;
+      allow create: if member() && valid(request.resource.data) && me() in request.resource.data.pair;
+      allow update: if member() && me() in resource.data.pair && valid(request.resource.data)
+        && request.resource.data.pair == resource.data.pair
+        && request.resource.data.time == resource.data.time;
+      allow delete: if member() && me() in resource.data.pair;
+    }
+
+    // سجلات الموقع القديم: للقراءة بس، عشان تتنسخ مرة واحدة
+    match /expenses/{id} {
+      allow read: if member() && me() == 'ghazy';
+    }
+    match /meta/moved {
+      allow get, create: if member() && me() == 'ghazy';
+    }
+  }
+}

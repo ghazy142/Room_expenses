@@ -4,7 +4,7 @@ import { pairOf, other, effect, balance, newestFirst, money } from './ledger.js'
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const wide = matchMedia('(min-width:900px)');
-let me = null, people = [], entries = [], stop = null;
+let me = null, people = [], entries = null, stop = null, reason = '';
 
 const person = id => people.find(p => p.id === id) || { id, name: '؟', color: '#566773' };
 const others = () => people.filter(p => p.id !== me.id);
@@ -19,6 +19,7 @@ function draw() {
   $('login').hidden = !!me;
   $('app').hidden = !me;
   if (!me) return drawLogin();
+  if (!entries) { $('home').innerHTML = '<p class="none" role="status">بنجيب الحسابات…</p>'; $('account').innerHTML = ''; return; }
   const picked = others().find(p => p.id === decodeURIComponent(location.hash.slice(1)));
   $('app').classList.toggle('open', !!picked);
   drawHome();
@@ -34,7 +35,7 @@ function drawLogin() {
     `<span class="door-link"><span class="frame"><span class="leaf" style="--c:${c}"><span class="knob"></span></span></span></span>`).join('')}</div>
   <div class="box">
   <button class="btn" id="signin"><svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.7 1.2 9.2 3.600l6.9-6.900C35.9 2.4 30.5 0 24 0 14.6 0 6.5 5.4 2.6 13.200l8 6.200C12.4 13.7 17.7 9.5 24 9.500z"/><path fill="#4285F4" d="M47 24.600c0-1.6-.2-3.1-.4-4.600H24v9h12.900c-.6 3-2.2 5.5-4.7 7.200l7.7 6C44.4 38 47 32 47 24.600z"/><path fill="#FBBC05" d="M10.5 28.600a14.5 14.5 0 0 1 0-9.200l-8-6.200a24 24 0 0 0 0 21.600l8-6.200z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.800l-7.7-6c-2.2 1.5-4.9 2.3-8.2 2.3-6.3 0-11.6-4.2-13.5-9.900l-8 6.200C6.5 42.6 14.6 48 24 48z"/></svg>ادخل بحساب Google</button>
-  <p class="error" id="login-error" role="alert" hidden></p></div>`;
+  <p class="error" id="login-error" role="alert" ${reason ? '' : 'hidden'}>${esc(reason)}</p></div>`;
   $('signin').onclick = async e => {
     e.target.disabled = true;
     try { await store.signIn(); }
@@ -95,6 +96,8 @@ function openSheet({ entry, withId, settle }) {
   const due = balance(entries, me.id, start);
   const title = settle ? (entry ? 'تعديل السداد' : 'سجّل سداد') : (entry ? 'تعديل المصروف' : 'سجّل مصروف');
   const sheet = $('sheet');
+  const id = entry?.id || store.newId();
+  let time;
   sheet.innerHTML = `<form novalidate><div class="head"><h3 class="show" id="sheet-title">${title}</h3><button type="button" class="link" id="close">إلغاء</button></div>
   <label class="f">المبلغ<input id="amount" inputmode="decimal" autocomplete="off" placeholder="0" value="${entry ? entry.amount : settle ? Math.abs(due) : ''}"></label>
   ${settle ? '' : `<label class="f">على إيه؟<input id="desc" autocomplete="off" maxlength="80" placeholder="مثلاً: خضار، نت، غاز" value="${entry ? esc(entry.desc) : ''}"></label>`}
@@ -138,7 +141,7 @@ function openSheet({ entry, withId, settle }) {
     if (!d.desc) { fail('اكتب المصروف كان على إيه.'); return $('desc').focus(); }
     $('save').disabled = true; // يمنع التسجيل مرتين
     try {
-      if (entry) await store.update(entry.id, d); else await store.add({ ...d, time: new Date().toISOString() });
+      if (entry) await store.update(entry.id, d); else await store.add({ ...d, id, time: time ||= new Date().toISOString() });
       sheet.close();
       toast(entry ? 'اتحفظ التعديل' : settle ? 'اتسجل السداد' : 'اتسجل المصروف');
     } catch { fail('ماتحفظش. اتأكد من النت وجرب تاني.'); $('save').disabled = false; }
@@ -182,10 +185,15 @@ $('sheet').addEventListener('click', e => { if (e.target === $('sheet')) $('shee
 addEventListener('hashchange', () => { if (me) { draw(); if (!wide.matches) scrollTo(0, 0); } });
 wide.addEventListener('change', () => { if (me) draw(); });
 
-store.onUser((user, list) => {
+store.onUser((user, list, why) => {
   stop?.(); stop = null;
   $('sheet').close(); $('toast').hidden = true;
-  me = user; people = list || []; entries = [];
+  if (!user && !why && !me && reason) return; // سيب سبب الرفض ظاهر
+  me = user; people = list || []; entries = null; reason = why || '';
   draw();
-  if (me) stop = store.watch(me.id, x => { entries = x; draw(); }, () => toast('مش قادر أوصل للبيانات. اتأكد من النت.'));
+  if (!me) return;
+  stop = store.watch(me.id, x => { entries = x; draw(); }, () => toast('مش قادر أوصل للبيانات. اتأكد من النت وافتح الموقع تاني.'));
+  store.moveOld(me.id).then(r => {
+    if (r?.count) toast(`اتنقل ${r.count} سجل من الموقع القديم${r.skipped ? `، و${r.skipped} بياناتهم ناقصة ماتنقلوش` : ''}`);
+  }).catch(() => toast('السجلات القديمة ماتنقلتش. هنجرب تاني لما تفتح الموقع.'));
 });
